@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "WeddingConfig": {
+      "title": "Wedding Config",
+      "description": "Configurações gerais do casamento.",
+      "type": "object",
+      "properties": {
+        "groomName": { "type": "string" },
+        "brideName": { "type": "string" },
+        "date": { "type": "string" },
+        "location": { "type": "string" },
+        "budget": { "type": "number" },
+        "coverPhoto": { "type": "string" }
+      }
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Fornecedor do casamento.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string" },
+        "price": { "type": "number" },
+        "contact": { "type": "string" },
+        "notes": { "type": "string" }
+      },
+      "required": ["name", "category"]
+    },
+    "Guest": {
+      "title": "Guest",
+      "description": "Convidado do casamento.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "side": { "type": "string" },
+        "category": { "type": "string" },
+        "confirmed": { "type": "boolean" },
+        "presents": { "type": "number" }
+      },
+      "required": ["name"]
+    },
+    "ChecklistItem": {
+      "title": "Checklist Item",
+      "description": "Tarefa a ser realizada.",
+      "type": "object",
+      "properties": {
+        "task": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "category": { "type": "string" },
+        "dueDate": { "type": "string" }
+      },
+      "required": ["task"]
+    },
+    "HomeItem": {
+      "title": "Home Item",
+      "description": "Item para a casa nova.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "purchased": { "type": "boolean" },
+        "price": { "type": "number" },
+        "quantity": { "type": "number" }
+      },
+      "required": ["name"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "object",
+      "description": "Documento do usuário com configurações."
+    },
+    "/users/{userId}/vendors/{vendorId}": {
+      "schema": "Vendor",
+      "description": "Fornecedores do usuário."
+    },
+    "/users/{userId}/guests/{guestId}": {
+      "schema": "Guest",
+      "description": "Convidados do usuário."
+    },
+    "/users/{userId}/checklist/{itemId}": {
+      "schema": "ChecklistItem",
+      "description": "Checklist do usuário."
+    },
+    "/users/{userId}/homeItems/{itemId}": {
+      "schema": "HomeItem",
+      "description": "Lista de presentes/casa do usuário."
+    }
+  }
+}

@@ -1,0 +1,78 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{userId}
+    // Fields:
+    //   - uid: string (required)
+    //   - email: string (required)
+    //   - displayName: string
+    //   - weddingConfig: map (WeddingConfig)
+    //
+    // Collection: /users/{userId}/vendors/{vendorId}
+    // Fields:
+    //   - name: string (required)
+    //   - category: string (required)
+    //   - status: string
+    //   - price: number
+    //   - contact: string
+    //   - notes: string
+    //
+    // Collection: /users/{userId}/guests/{guestId}
+    // Fields:
+    //   - name: string (required)
+    //   - side: string
+    //   - category: string
+    //   - confirmed: bool
+    //   - presents: number
+    //
+    // [Other collections follow similar patterns of ownership]
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // User documents and subcollections
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && 
+                      request.resource.data.uid == userId &&
+                      request.resource.data.email is string;
+      allow update: if isOwner(userId) && 
+                      request.resource.data.uid == userId;
+
+      // Subcollections
+      match /{collectionName}/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+  }
+}
