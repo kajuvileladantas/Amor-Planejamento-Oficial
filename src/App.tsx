@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { plannerChecklistItems } from './data/plannerChecklist';
 import { 
   Users, 
   Truck, 
@@ -101,6 +102,16 @@ interface FirestoreErrorInfo {
   }
 }
 
+function sanitizeForFirestore(data: any): any {
+  if (data === null || typeof data !== 'object') return data;
+  if (Array.isArray(data)) return data.map(v => sanitizeForFirestore(v));
+  return Object.fromEntries(
+    Object.entries(data)
+      .filter(([_, v]) => v !== undefined)
+      .map(([k, v]) => [k, sanitizeForFirestore(v)])
+  );
+}
+
 function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   // Ignore errors if we are in placeholder mode
   if (firebaseConfig.projectId === 'remixed-project-id') {
@@ -192,25 +203,19 @@ function AppContent() {
   
   // State for data
   const [weddingConfig, setWeddingConfig] = useState<WeddingConfig>({
-    brideName: 'Márcia',
-    groomName: 'Carlos',
-    weddingDate: '2026-04-01',
-    weddingStyle: '',
+    brideName: 'Júlia',
+    groomName: 'Kayky',
+    weddingDate: '2027-03-20',
+    weddingStyle: 'Tropical',
+    weddingLocation: 'Balancê',
     titleFont: 'font-script',
     checklistPeriods: [
-      '12+ meses antes',
-      '10-12 meses antes',
-      '8-10 meses antes',
-      '6-8 meses antes',
-      '4-6 meses antes',
-      '2-4 meses antes',
-      '1-2 meses antes',
-      '1 semana antes',
-      'No dia!'
+      '+ 12 meses', '12 meses', '11 meses', '10 meses', '9 meses', '8 meses', '7 meses', 
+      '6 meses', '5 meses', '4 meses', '3 meses', '2 meses', 
+      '1 mês', 'Semana do Casamento', 'Véspera', 'O Grande Dia', 'Lua de Mel', 'Pós-Casamento'
     ],
     budgetCategories: [
-      'Buffet', 'Decoração', 'Vestuário', 'Fotografia/Vídeo', 'Música', 'Espaço', 
-      'Convites', 'Lembrancinhas', 'Assessoria', 'Beleza', 'Outros'
+      'Noiva', 'Noivo', 'Alianças', 'Cerimônia e Recepção', 'Buffet', 'Papelaria', 'Lembrancinhas', 'Lua de Mel', 'Outros'
     ],
     vendorCategories: [
       "Local da Cerimônia",
@@ -227,7 +232,10 @@ function AppContent() {
       "Lembrancinhas",
       "Outros"
     ],
-    homeCategories: ['Cozinha', 'Quarto', 'Sala', 'Banheiro', 'Lavanderia', 'Geral'],
+    homeCategories: [
+      '+ 12 meses', '12 meses', '11 meses', '10 meses', '9 meses', '8 meses', '7 meses', 
+      '6 meses', '5 meses', '4 meses', '3 meses', '2 meses', '1 mês'
+    ],
     weddingStyles: [
       'Tropical', 'Clássico', 'Vintage', 'Rústico', 'Minimalista', 
       'Romântico', 'Mini Wedding', 'Boho', 'Praiano', 'Luxo'
@@ -242,7 +250,7 @@ function AppContent() {
       music: 'Músicas',
       invitations: 'Convites',
       honeymoon: 'Lua de Mel',
-      homeItems: 'Casa',
+      homeItems: 'Mercado',
       decoration: 'Ornamentação',
       settings: 'Ajustes'
     }
@@ -286,7 +294,7 @@ function AppContent() {
           uid: userId,
           email: user.email,
           displayName: user.displayName,
-          weddingConfig: weddingConfig
+          weddingConfig: sanitizeForFirestore(weddingConfig)
         }).catch(e => handleFirestoreError(e, OperationType.WRITE, `users/${userId}`));
       }
     }, (e) => handleFirestoreError(e, OperationType.GET, `users/${userId}`));
@@ -309,6 +317,31 @@ function AppContent() {
       return onSnapshot(collection(db, path), (snapshot) => {
         const items = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
         setter(items);
+        
+        // Auto-populate checklist if empty
+        if (name === 'checklist' && items.length === 0 && isAuthReady) {
+          const batch = writeBatch(db);
+          plannerChecklistItems.forEach(item => {
+            const newDocRef = doc(collection(db, `users/${userId}/checklist`));
+            batch.set(newDocRef, { ...item, id: newDocRef.id });
+          });
+          batch.commit().catch(e => handleFirestoreError(e, OperationType.WRITE, `users/${userId}/checklist`));
+        }
+
+        // Auto-populate budget if empty
+        if (name === 'budget' && items.length === 0 && isAuthReady) {
+          const budgetItem: BudgetItem = {
+            id: crypto.randomUUID(),
+            description: 'Orçamento Inicial',
+            amount: 13000,
+            paidAmount: 0,
+            category: 'Outros',
+            date: new Date().toISOString().split('T')[0],
+            status: 'pending'
+          };
+          setDoc(doc(db, `users/${userId}/budget`, budgetItem.id), budgetItem)
+            .catch(e => handleFirestoreError(e, OperationType.WRITE, `users/${userId}/budget`));
+        }
       }, (e) => handleFirestoreError(e, OperationType.LIST, path));
     });
 
@@ -358,7 +391,7 @@ function AppContent() {
     { id: 'music', label: weddingConfig.tabNames?.music || 'Músicas', icon: Music },
     { id: 'invitations', label: weddingConfig.tabNames?.invitations || 'Convites', icon: Mail },
     { id: 'honeymoon', label: weddingConfig.tabNames?.honeymoon || 'Lua de Mel', icon: Palmtree },
-    { id: 'homeItems', label: weddingConfig.tabNames?.homeItems || 'Casa', icon: Home },
+    { id: 'homeItems', label: weddingConfig.tabNames?.homeItems || 'Mercado', icon: ShoppingCart },
     { id: 'decoration', label: weddingConfig.tabNames?.decoration || 'Ornamentação', icon: Sparkles },
     { id: 'settings', label: weddingConfig.tabNames?.settings || 'Ajustes', icon: Settings },
   ];
@@ -402,7 +435,7 @@ function AppContent() {
               {weddingConfig.brideName} & {weddingConfig.groomName}
             </h1>
             <p className="text-lg md:text-2xl italic serif opacity-90 mb-4">
-              {formatDate(weddingConfig.weddingDate)} • Estilo {weddingConfig.weddingStyle}
+              {formatDate(weddingConfig.weddingDate)} • {weddingConfig.weddingLocation && `${weddingConfig.weddingLocation} • `} Estilo {weddingConfig.weddingStyle}
             </p>
             <Countdown targetDate={weddingConfig.weddingDate} />
           </motion.div>
@@ -479,7 +512,7 @@ function AppContent() {
             {activeTab === 'homeItems' && (
               <HomeItemsTab 
                 userId={userId}
-                title={weddingConfig.tabNames?.homeItems || 'Casa'}
+                title={weddingConfig.tabNames?.homeItems || 'Mercado'}
                 homeItems={homeItems} 
                 categories={weddingConfig.homeCategories || []} 
               />
@@ -687,7 +720,7 @@ function InvitationsTab({ userId, title, invitations, guests }: { userId: string
     };
 
     try {
-      await setDoc(doc(db, `users/${userId}/invitations`, item.id), item);
+      await setDoc(doc(db, `users/${userId}/invitations`, item.id), sanitizeForFirestore(item));
       setNewItem({ 
         type: subTab, 
         quantity: 1, 
@@ -719,7 +752,7 @@ function InvitationsTab({ userId, title, invitations, guests }: { userId: string
     };
 
     try {
-      await updateDoc(doc(db, `users/${userId}/invitations`, editingId), updatedItem);
+      await updateDoc(doc(db, `users/${userId}/invitations`, editingId), sanitizeForFirestore(updatedItem));
       setEditingId(null);
       setEditItem({});
     } catch (error) {
@@ -1179,7 +1212,7 @@ function HomeItemsTab({ userId, title, homeItems, categories }: { userId: string
     };
 
     try {
-      await setDoc(doc(db, `users/${userId}/homeItems`, item.id), item);
+      await setDoc(doc(db, `users/${userId}/homeItems`, item.id), sanitizeForFirestore(item));
       setNewItem({ quantity: 1, price: 0, category: categories[0] || 'Geral', purchased: false, location: '' });
       setIsAdding(false);
     } catch (error) {
@@ -1199,7 +1232,7 @@ function HomeItemsTab({ userId, title, homeItems, categories }: { userId: string
     };
 
     try {
-      await updateDoc(doc(db, `users/${userId}/homeItems`, editingId), updatedItem);
+      await updateDoc(doc(db, `users/${userId}/homeItems`, editingId), sanitizeForFirestore(updatedItem));
       setEditingId(null);
       setEditItem({});
     } catch (error) {
@@ -1237,7 +1270,7 @@ function HomeItemsTab({ userId, title, homeItems, categories }: { userId: string
       <div className="flex justify-between items-end">
         <div>
           <h2 className="text-3xl text-stone-800">{title}</h2>
-          <p className="text-stone-500 serif italic">Lista de enxoval e itens para o novo lar</p>
+          <p className="text-stone-500 serif italic">Planejamento de compras mês a mês para o novo lar</p>
         </div>
         <button onClick={() => setIsAdding(!isAdding)} className="btn-primary flex items-center gap-2">
           <Plus size={18} /> {isAdding ? 'Cancelar' : 'Adicionar Item'}
@@ -1436,7 +1469,7 @@ function SettingsTab({ userId, title, config, setConfig }: { userId: string, tit
     setConfig(newConfig);
     try {
       await updateDoc(doc(db, 'users', userId), {
-        weddingConfig: newConfig
+        weddingConfig: sanitizeForFirestore(newConfig)
       });
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, `users/${userId}`);
@@ -1455,7 +1488,9 @@ function SettingsTab({ userId, title, config, setConfig }: { userId: string, tit
   };
 
   const removePhoto = (field: keyof WeddingConfig) => {
-    updateConfig({ ...config, [field]: undefined });
+    const newConfig = { ...config };
+    delete newConfig[field];
+    updateConfig(newConfig);
   };
 
   const updateList = (field: keyof WeddingConfig, newList: string[]) => {
@@ -1529,6 +1564,15 @@ function SettingsTab({ userId, title, config, setConfig }: { userId: string, tit
                 className="input-field"
                 value={config.weddingDate}
                 onChange={e => updateConfig({ ...config, weddingDate: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold uppercase text-stone-400 mb-1 block">Local do Casamento</label>
+              <input 
+                placeholder="Ex: Balancê"
+                className="input-field"
+                value={config.weddingLocation || ''}
+                onChange={e => updateConfig({ ...config, weddingLocation: e.target.value })}
               />
             </div>
             <div>
@@ -1812,7 +1856,7 @@ function BudgetTab({ userId, title, budget, categories }: { userId: string, titl
     };
 
     try {
-      await setDoc(doc(db, `users/${userId}/budget`, item.id), item);
+      await setDoc(doc(db, `users/${userId}/budget`, item.id), sanitizeForFirestore(item));
       setNewItem({ status: 'pending', category: categories[0] || 'Outros', paidAmount: 0 });
       setIsAdding(false);
     } catch (error) {
@@ -1840,7 +1884,7 @@ function BudgetTab({ userId, title, budget, categories }: { userId: string, titl
     };
 
     try {
-      await updateDoc(doc(db, `users/${userId}/budget`, editingId), updatedItem);
+      await updateDoc(doc(db, `users/${userId}/budget`, editingId), sanitizeForFirestore(updatedItem));
       setEditingId(null);
       setEditItem({});
     } catch (error) {
@@ -1871,7 +1915,7 @@ function BudgetTab({ userId, title, budget, categories }: { userId: string, titl
     };
 
     try {
-      await updateDoc(doc(db, `users/${userId}/budget`, item.id), updatedItem);
+      await updateDoc(doc(db, `users/${userId}/budget`, item.id), sanitizeForFirestore(updatedItem));
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users/${userId}/budget/${item.id}`);
     }
@@ -1919,49 +1963,53 @@ function BudgetTab({ userId, title, budget, categories }: { userId: string, titl
       {/* Charts */}
       {categoryData.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="card h-80">
+          <div className="card h-80 flex flex-col">
             <h3 className="text-sm font-semibold text-stone-500 uppercase tracking-wider mb-4">Gastos por Categoria</h3>
-            <ResponsiveContainer width="100%" height="100%">
-              <RePieChart>
-                <Pie
-                  data={categoryData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={60}
-                  outerRadius={80}
-                  paddingAngle={5}
-                  dataKey="value"
-                >
-                  {categoryData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip 
-                  formatter={(value: number) => `R$ ${value.toLocaleString()}`}
-                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                />
-              </RePieChart>
-            </ResponsiveContainer>
+            <div className="flex-1 min-h-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <RePieChart>
+                  <Pie
+                    data={categoryData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={60}
+                    outerRadius={80}
+                    paddingAngle={5}
+                    dataKey="value"
+                  >
+                    {categoryData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip 
+                    formatter={(value: number) => `R$ ${value.toLocaleString()}`}
+                    contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                  />
+                </RePieChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-          <div className="card h-80">
+          <div className="card h-80 flex flex-col">
             <h3 className="text-sm font-semibold text-stone-500 uppercase tracking-wider mb-4">Distribuição de Valores</h3>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={categoryData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f1f1" />
-                <XAxis dataKey="name" fontSize={10} tick={{ fill: '#888' }} axisLine={false} tickLine={false} />
-                <YAxis fontSize={10} tick={{ fill: '#888' }} axisLine={false} tickLine={false} tickFormatter={(v) => `R$${v/1000}k`} />
-                <Tooltip 
-                  formatter={(value: number) => `R$ ${value.toLocaleString()}`}
-                  cursor={{ fill: '#f9f9f9' }}
-                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-                />
-                <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                  {categoryData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <div className="flex-1 min-h-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryData}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f1f1" />
+                  <XAxis dataKey="name" fontSize={10} tick={{ fill: '#888' }} axisLine={false} tickLine={false} />
+                  <YAxis fontSize={10} tick={{ fill: '#888' }} axisLine={false} tickLine={false} tickFormatter={(v) => `R$${v/1000}k`} />
+                  <Tooltip 
+                    formatter={(value: number) => `R$ ${value.toLocaleString()}`}
+                    cursor={{ fill: '#f9f9f9' }}
+                    contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                  />
+                  <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+                    {categoryData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
       )}
@@ -2157,7 +2205,7 @@ function ChecklistTab({ userId, title, checklist, periods }: { userId: string, t
     };
 
     try {
-      await setDoc(doc(db, `users/${userId}/checklist`, item.id), item);
+      await setDoc(doc(db, `users/${userId}/checklist`, item.id), sanitizeForFirestore(item));
       setNewTask({});
       setIsAdding(false);
     } catch (error) {
@@ -2174,7 +2222,7 @@ function ChecklistTab({ userId, title, checklist, periods }: { userId: string, t
     };
 
     try {
-      await updateDoc(doc(db, `users/${userId}/checklist`, editingId), updatedTask);
+      await updateDoc(doc(db, `users/${userId}/checklist`, editingId), sanitizeForFirestore(updatedTask));
       setEditingId(null);
       setEditTask({});
     } catch (error) {
@@ -2226,9 +2274,11 @@ function ChecklistTab({ userId, title, checklist, periods }: { userId: string, t
           <h2 className="text-3xl text-stone-800">{title}</h2>
           <p className="text-stone-500 serif italic">O que fazer mês a mês</p>
         </div>
-        <button onClick={() => setIsAdding(!isAdding)} className="btn-primary flex items-center gap-2">
-          <Plus size={18} /> {isAdding ? 'Cancelar' : 'Adicionar Tarefa'}
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => setIsAdding(!isAdding)} className="btn-primary flex items-center gap-2">
+            <Plus size={18} /> {isAdding ? 'Cancelar' : 'Adicionar Tarefa'}
+          </button>
+        </div>
       </div>
 
       {/* Checklist Progress */}
@@ -2281,81 +2331,97 @@ function ChecklistTab({ userId, title, checklist, periods }: { userId: string, t
       )}
 
       <div className="space-y-8">
-        {Object.entries(groupedTasks).map(([month, tasks]) => (
-          <div key={month} className="space-y-3">
-            <h3 className="text-lg font-semibold text-stone-400 uppercase tracking-widest pl-2 border-l-2 border-wedding-rose">{month}</h3>
-            <div className="grid grid-cols-1 gap-2">
-              {tasks.map(t => (
-                <div key={t.id}>
-                  {editingId === t.id ? (
-                    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="card space-y-4 border-wedding-rose/30 bg-wedding-rose/5 p-4">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label className="text-xs font-semibold uppercase text-stone-400 mb-1 block">Tarefa</label>
-                          <input 
-                            className="input-field"
-                            value={editTask.task || ''}
-                            onChange={e => setEditTask({...editTask, task: e.target.value})}
-                          />
+        {[...periods, "Outros"].map(month => {
+          const tasks = groupedTasks[month] || [];
+          
+          return (
+            <div key={month} className="space-y-3">
+              <h3 className="text-lg font-semibold text-stone-400 uppercase tracking-widest pl-2 border-l-2 border-wedding-rose flex justify-between items-center">
+                <span>{month}</span>
+                {tasks.length === 0 && month !== "Outros" && (
+                  <span className="text-[10px] font-normal lowercase tracking-normal text-stone-300 italic">Nenhuma tarefa</span>
+                )}
+              </h3>
+              <div className="grid grid-cols-1 gap-2">
+                {tasks.length === 0 && month !== "Outros" ? (
+                  <div className="py-4 px-6 border border-dashed border-stone-100 rounded-xl text-stone-300 text-sm italic">
+                    Toque em "Adicionar Tarefa" para planejar este período
+                  </div>
+                ) : (
+                  tasks.map(t => (
+                    <div key={t.id}>
+                      {editingId === t.id ? (
+                      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="card space-y-4 border-wedding-rose/30 bg-wedding-rose/5 p-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <label className="text-xs font-semibold uppercase text-stone-400 mb-1 block">Tarefa</label>
+                            <input 
+                              className="input-field"
+                              value={editTask.task || ''}
+                              onChange={e => setEditTask({...editTask, task: e.target.value})}
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-semibold uppercase text-stone-400 mb-1 block">Período</label>
+                            <select 
+                              className="input-field"
+                              value={editTask.month || ''}
+                              onChange={e => setEditTask({...editTask, month: e.target.value})}
+                            >
+                              {periods.map(m => (
+                                <option key={m} value={m}>{m}</option>
+                              ))}
+                              <option value="Outros">Outros</option>
+                            </select>
+                          </div>
                         </div>
-                        <div>
-                          <label className="text-xs font-semibold uppercase text-stone-400 mb-1 block">Período</label>
-                          <select 
-                            className="input-field"
-                            value={editTask.month || ''}
-                            onChange={e => setEditTask({...editTask, month: e.target.value})}
+                        <div className="flex gap-2">
+                          <button onClick={saveEdit} className="btn-primary flex-1">Salvar</button>
+                          <button onClick={() => setEditingId(null)} className="px-4 py-2 border border-stone-200 rounded-xl text-stone-500 hover:bg-stone-50 transition-all">Cancelar</button>
+                        </div>
+                      </motion.div>
+                    ) : (
+                      <div className={cn(
+                        "card py-3 px-4 flex items-center justify-between group transition-all",
+                        t.completed ? "bg-stone-50 border-stone-100" : ""
+                      )}>
+                        <div className="flex items-center gap-3">
+                          <button 
+                            onClick={() => toggleTask(t)}
+                            className={cn(
+                              "w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all",
+                              t.completed ? "bg-wedding-rose border-wedding-rose text-white" : "border-stone-200 text-transparent"
+                            )}
                           >
-                            {periods.map(m => (
-                              <option key={m} value={m}>{m}</option>
-                            ))}
-                          </select>
+                            {t.completed && <CheckCircle2 size={14} />}
+                          </button>
+                          <span className={cn(
+                            "font-medium transition-all",
+                            t.completed ? "text-stone-400 line-through" : "text-stone-700"
+                          )}>
+                            {t.task}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button onClick={() => startEditing(t)} className="text-stone-300 hover:text-wedding-gold transition-colors p-1">
+                            <Edit2 size={16} />
+                          </button>
+                          <button onClick={() => removeTask(t.id)} className="text-stone-300 hover:text-red-500 transition-colors p-1">
+                            <Trash2 size={16} />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex gap-2">
-                        <button onClick={saveEdit} className="btn-primary flex-1">Salvar</button>
-                        <button onClick={() => setEditingId(null)} className="px-4 py-2 border border-stone-200 rounded-xl text-stone-500 hover:bg-stone-50 transition-all">Cancelar</button>
-                      </div>
-                    </motion.div>
-                  ) : (
-                    <div className={cn(
-                      "card py-3 px-4 flex items-center justify-between group transition-all",
-                      t.completed ? "bg-stone-50 border-stone-100" : ""
-                    )}>
-                      <div className="flex items-center gap-3">
-                        <button 
-                          onClick={() => toggleTask(t)}
-                          className={cn(
-                            "w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all",
-                            t.completed ? "bg-wedding-rose border-wedding-rose text-white" : "border-stone-200 text-transparent"
-                          )}
-                        >
-                          {t.completed && <CheckCircle2 size={14} />}
-                        </button>
-                        <span className={cn(
-                          "font-medium transition-all",
-                          t.completed ? "text-stone-400 line-through" : "text-stone-700"
-                        )}>
-                          {t.task}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button onClick={() => startEditing(t)} className="text-stone-300 hover:text-wedding-gold transition-colors p-1">
-                          <Edit2 size={16} />
-                        </button>
-                        <button onClick={() => removeTask(t.id)} className="text-stone-300 hover:text-red-500 transition-colors p-1">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           </div>
-        ))}
-      </div>
+        );
+      })}
     </div>
-  );
+  </div>
+);
 }
 
 function VendorsTab({ userId, title, vendors, categories }: { userId: string, title: string, vendors: Vendor[], categories: string[] }) {
@@ -2398,7 +2464,7 @@ function VendorsTab({ userId, title, vendors, categories }: { userId: string, ti
     };
     
     try {
-      await setDoc(doc(db, `users/${userId}/vendors`, vendor.id), vendor);
+      await setDoc(doc(db, `users/${userId}/vendors`, vendor.id), sanitizeForFirestore(vendor));
       setNewVendor({});
       setIsAdding(false);
     } catch (error) {
@@ -2419,7 +2485,7 @@ function VendorsTab({ userId, title, vendors, categories }: { userId: string, ti
     };
 
     try {
-      await updateDoc(doc(db, `users/${userId}/vendors`, editingId), updatedVendor);
+      await updateDoc(doc(db, `users/${userId}/vendors`, editingId), sanitizeForFirestore(updatedVendor));
       setEditingId(null);
       setEditVendor({});
     } catch (error) {
@@ -2726,7 +2792,7 @@ function GuestsTab({ userId, title, guests }: { userId: string, title: string, g
     };
 
     try {
-      await setDoc(doc(db, `users/${userId}/guests`, guest.id), guest);
+      await setDoc(doc(db, `users/${userId}/guests`, guest.id), sanitizeForFirestore(guest));
       setNewGuest({
         children: [],
         childrenCount: 0
@@ -2749,7 +2815,7 @@ function GuestsTab({ userId, title, guests }: { userId: string, title: string, g
     };
 
     try {
-      await updateDoc(doc(db, `users/${userId}/guests`, editingId), updatedGuest);
+      await updateDoc(doc(db, `users/${userId}/guests`, editingId), sanitizeForFirestore(updatedGuest));
       setEditingId(null);
       setEditGuest({});
     } catch (error) {
@@ -3152,7 +3218,7 @@ function HoneymoonTab({ userId, title, honeymoon }: { userId: string, title: str
         budget 
       };
       try {
-        await updateDoc(doc(db, `users/${userId}/honeymoon`, editingId), updatedItem);
+        await updateDoc(doc(db, `users/${userId}/honeymoon`, editingId), sanitizeForFirestore(updatedItem));
         setEditingId(null);
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `users/${userId}/honeymoon/${editingId}`);
@@ -3175,7 +3241,7 @@ function HoneymoonTab({ userId, title, honeymoon }: { userId: string, title: str
         spent: Number(newItem.spent) || 0
       };
       try {
-        await setDoc(doc(db, `users/${userId}/honeymoon`, item.id), item);
+        await setDoc(doc(db, `users/${userId}/honeymoon`, item.id), sanitizeForFirestore(item));
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `users/${userId}/honeymoon/${item.id}`);
       }
@@ -3464,7 +3530,7 @@ function DecorationTab({ userId, title, decoration }: { userId: string, title: s
     if (editingId) {
       const updatedItem = { ...newItem as DecorationItem };
       try {
-        await updateDoc(doc(db, `users/${userId}/decoration`, editingId), updatedItem);
+        await updateDoc(doc(db, `users/${userId}/decoration`, editingId), sanitizeForFirestore(updatedItem));
         setEditingId(null);
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `users/${userId}/decoration/${editingId}`);
@@ -3480,7 +3546,7 @@ function DecorationTab({ userId, title, decoration }: { userId: string, title: s
         location: newItem.location || ''
       };
       try {
-        await setDoc(doc(db, `users/${userId}/decoration`, item.id), item);
+        await setDoc(doc(db, `users/${userId}/decoration`, item.id), sanitizeForFirestore(item));
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `users/${userId}/decoration/${item.id}`);
       }
@@ -3953,7 +4019,7 @@ function MusicTab({ userId, title, music }: { userId: string, title: string, mus
     if (editingId) {
       const updatedItem = { ...newItem as MusicItem };
       try {
-        await updateDoc(doc(db, `users/${userId}/music`, editingId), updatedItem);
+        await updateDoc(doc(db, `users/${userId}/music`, editingId), sanitizeForFirestore(updatedItem));
         setEditingId(null);
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `users/${userId}/music/${editingId}`);
@@ -3967,7 +4033,7 @@ function MusicTab({ userId, title, music }: { userId: string, title: string, mus
         link: newItem.link || ''
       };
       try {
-        await setDoc(doc(db, `users/${userId}/music`, item.id), item);
+        await setDoc(doc(db, `users/${userId}/music`, item.id), sanitizeForFirestore(item));
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `users/${userId}/music/${item.id}`);
       }
@@ -3998,13 +4064,12 @@ function MusicTab({ userId, title, music }: { userId: string, title: string, mus
   const addDefaultMoments = async () => {
     const defaults = [
       { id: '1', moment: 'Entrada do Noivo', songTitle: '', artist: '' },
-      { id: '2', moment: 'Entrada das Damas e Pajens', songTitle: '', artist: '' },
-      { id: '3', moment: 'Entrada dos Padrinhos', songTitle: '', artist: '' },
-      { id: '4', moment: 'Entrada da Noiva', songTitle: '', artist: '' },
-      { id: '5', moment: 'Entrada das Alianças', songTitle: '', artist: '' },
-      { id: '6', moment: 'Saída dos Noivos', songTitle: '', artist: '' },
-      { id: '7', moment: 'Saída dos Padrinhos', songTitle: '', artist: '' },
-      { id: '8', moment: 'Saída dos Pais', songTitle: '', artist: '' }
+      { id: '2', moment: 'Entrada dos Padrinhos', songTitle: '', artist: '' },
+      { id: '3', moment: 'Entrada da Noiva', songTitle: '', artist: '' },
+      { id: '4', moment: 'Entrada das Alianças', songTitle: '', artist: '' },
+      { id: '5', moment: 'Saída dos Noivos', songTitle: '', artist: '' },
+      { id: '6', moment: 'Saída dos Padrinhos', songTitle: '', artist: '' },
+      { id: '7', moment: 'Saída dos Pais', songTitle: '', artist: '' }
     ];
 
     // Only add moments that don't already exist (by name)
@@ -4032,9 +4097,9 @@ function MusicTab({ userId, title, music }: { userId: string, title: string, mus
           <p className="text-stone-500 serif italic">Trilha sonora do grande dia</p>
         </div>
         <div className="flex gap-2 w-full md:w-auto">
-          {music.length < 8 && (
+          {music.length < 7 && (
             <button onClick={addDefaultMoments} className="flex-1 md:flex-none px-4 py-2 border border-stone-200 rounded-xl text-stone-600 hover:bg-stone-50 transition-all text-sm flex items-center justify-center gap-2">
-              <Sparkles size={16} className="text-wedding-gold" /> Momentos Padrão
+              <Sparkles size={16} className="text-wedding-rose" /> Adicionar Exemplos
             </button>
           )}
           <button onClick={() => { setIsAdding(!isAdding); if (isAdding) { setEditingId(null); setNewItem({}); } }} className="flex-1 md:flex-none btn-primary flex items-center justify-center gap-2">
@@ -4107,7 +4172,23 @@ function MusicTab({ userId, title, music }: { userId: string, title: string, mus
 
       <div className="grid grid-cols-1 gap-4">
         {music.length === 0 && !isAdding && (
-          <div className="text-center py-12 text-stone-400 italic">Nenhuma música adicionada ainda.</div>
+          <div className="card py-16 flex flex-col items-center justify-center text-center space-y-4 border-dashed border-2 border-stone-200 bg-stone-50/50">
+            <div className="w-16 h-16 bg-wedding-rose/10 rounded-full flex items-center justify-center text-wedding-rose">
+              <Music size={32} />
+            </div>
+            <div>
+              <h3 className="text-xl font-serif text-stone-800">Sua trilha sonora começa aqui</h3>
+              <p className="text-stone-500 text-sm max-w-xs mx-auto">Adicione as músicas que marcarão cada momento especial da sua cerimônia e festa.</p>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={addDefaultMoments} className="btn-secondary flex items-center gap-2">
+                <Sparkles size={18} className="text-wedding-rose" /> Usar Sugestões
+              </button>
+              <button onClick={() => setIsAdding(true)} className="btn-primary flex items-center gap-2">
+                <Plus size={18} /> Criar Novo
+              </button>
+            </div>
+          </div>
         )}
         {music.map(m => (
           <div 

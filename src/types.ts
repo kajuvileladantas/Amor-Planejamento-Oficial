@@ -69,6 +69,7 @@ export interface WeddingConfig {
   groomName: string;
   weddingDate: string;
   weddingStyle: string;
+  weddingLocation?: string;
   titleFont?: string;
   coverPhoto?: string;
   bridePhoto?: string;
